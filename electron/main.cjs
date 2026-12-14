@@ -555,6 +555,14 @@ ipcMain.handle('setup:start', async (e) => {
   openSetup(token, { trusted: saved ? saved.trusted !== false : true, fresh: !saved, tour: true });
   return tourSetupModel();
 });
+ipcMain.handle('setup:provider', (e, id) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (setupModel?.mode !== 'watch' || setupModel.made || !setupClaim.CREATE.some((p) => p.id === id)) return;
+  const saved = readSetup();
+  if (saved?.token !== setupModel.token) return;
+  saveSetup(saved.token, saved.trusted, saved.cloud, id);
+  setupModel.pickedProvider = id;
+});
 ipcMain.handle('setup:state', (e) => (fromTaskdesk(e) ? tourSetupModel() : null));
 // The waiting screen's Join (a setup from a link waits for the person's click; the dialog still names the server).
 ipcMain.handle('setup:join', (e) => {
@@ -1907,12 +1915,13 @@ function readSetup() {
     return null;
   }
 }
-function saveSetup(token, trusted, cloud) {
+function saveSetup(token, trusted, cloud, pickedProvider) {
   const was = readSetup();
   fs.mkdirSync(path.dirname(SETUP_FILE), { recursive: true });
   // cloud: the server "Create my server" made ({provider, id, name, ip, consoleUrl}; never the provider's token).
+  pickedProvider ??= was?.token === token ? was.pickedProvider : undefined;
   const keep = cloud || (was?.token === token ? was.cloud : undefined);
-  fs.writeFileSync(SETUP_FILE, `${JSON.stringify({ token, trusted, at: was?.token === token ? was.at : Date.now(), ...(keep ? { cloud: keep } : {}) })}\n`, { mode: 0o600 });
+  fs.writeFileSync(SETUP_FILE, `${JSON.stringify({ token, trusted, pickedProvider, at: was?.token === token ? was.at : Date.now(), ...(keep ? { cloud: keep } : {}) })}\n`, { mode: 0o600 });
 }
 function forgetSetup() {
   watcher?.stop();
@@ -1934,7 +1943,7 @@ function tourSetupModel() {
   });
   // The tour's first choice: one prompt for any coding agent, for a server the person has or a new one (English: an agent reads it).
   const prompt = setupClaim.anyPrompt(token, ownChannel.now());
-  return { active: true, saved: true, cloud, bash, watchUrl, view, joining, trusted, providers, prompt };
+  return { active: true, saved: true, pickedProvider: setupModel.pickedProvider, cloud, bash, watchUrl, view, joining, trusted, providers, prompt };
 }
 
 function renderSetup() {
@@ -1978,7 +1987,7 @@ function openSetup(token, { trusted = true, fresh = false, error = '', tour = fa
   watcher?.stop();
   saveSetup(token, trusted);
   const madeView = made && cloudCreate.PROVIDERS[made.provider] ? { providerName: cloudCreate.PROVIDERS[made.provider].name, name: made.name || '', ip: made.ip || '', price: made.price || '' } : null;
-  setupModel = { mode: 'watch', token, trusted, fresh, cloud: setupClaim.userData(token, 'cloud', ownChannel.now()), bash: setupClaim.userData(token, 'bash', ownChannel.now()), watchUrl: setupClaim.watchUrl(token), view: setupClaim.viewOf(null), joining: false, made: madeView };
+  setupModel = { mode: 'watch', token, trusted, fresh, pickedProvider: saved?.token === token ? saved.pickedProvider : undefined, cloud: setupClaim.userData(token, 'cloud', ownChannel.now()), bash: setupClaim.userData(token, 'bash', ownChannel.now()), watchUrl: setupClaim.watchUrl(token), view: setupClaim.viewOf(null), joining: false, made: madeView };
   renderSetup();
   let reported = false;
   watcher = setupWatch.createWatcher({

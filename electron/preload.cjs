@@ -79,6 +79,7 @@ const calls = {
   // The tour's "Set one up now" in the tour itself (web/TourWhere.tsx): start or go on with the setup ({active, cloud,
   // bash, providers, view, …}), read it again, follow its changes, join with the code it got, or forget it.
   serverSetupStart: () => ipcRenderer.invoke('setup:start'),
+  serverSetupProvider: (id) => ipcRenderer.invoke('setup:provider', id),
   serverSetupState: () => ipcRenderer.invoke('setup:state'),
   onServerSetup: (cb) => {
     const on = (_e, m) => cb(m);

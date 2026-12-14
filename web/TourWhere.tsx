@@ -13,6 +13,7 @@ import { Mascot } from './Mascot.tsx';
 import { TourChoice } from './TourChoice.tsx';
 import { isTyping } from './typing.ts';
 import { serverText, useT, useTN } from './i18n.ts';
+import { setupHeading, setupProvider } from './setupprovider.ts';
 import { pastedJoin } from './joinpaste.ts';
 import { ProviderLogo } from './providerlogos.tsx';
 
@@ -34,10 +35,11 @@ export type SetupView = {
   error: string;
 };
 export type SetupProvider = { id: string; name: string; where: string; url: string; kind: 'cloud' | 'bash' | 'line'; more?: boolean; steps: string[]; userData: string; prompt: string };
-export type SetupModel = { active: boolean; saved: boolean; cloud?: string; bash?: string; view?: SetupView; joining?: boolean; trusted?: boolean; providers?: SetupProvider[]; prompt?: string };
+export type SetupModel = { active: boolean; saved: boolean; pickedProvider?: string; cloud?: string; bash?: string; view?: SetupView; joining?: boolean; trusted?: boolean; providers?: SetupProvider[]; prompt?: string };
 export type SetupApp = {
   joinServer?: (code: string) => Promise<{ ok: boolean; error?: string }>;
   serverSetupStart?: () => Promise<SetupModel>;
+  serverSetupProvider?: (id: string) => Promise<void>;
   serverSetupState?: () => Promise<SetupModel | null>;
   onServerSetup?: (cb: (m: SetupModel) => void) => () => void;
   serverSetupJoin?: () => Promise<boolean>;
@@ -110,7 +112,7 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn:
   const [joinErr, setJoinErr] = useState('');
   const [joining, setJoining] = useState(false);
   const [model, setModel] = useState<SetupModel | null>(null);
-  const [prov, setProv] = useState('digitalocean');
+  const [picked, setPicked] = useState<string>();
   const [more, setMore] = useState(false);
   const [flash, setFlash] = useState('');
   // Which copy button just copied ('prompt', 'data', 'help'): its label says Copied for a moment.
@@ -144,7 +146,12 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn:
     window.setTimeout(() => setCopied((x) => (x === key ? '' : x)), 2000);
   };
   const providers = model?.providers ?? [];
-  const p = providers.find((x) => x.id === prov) ?? providers[0];
+  const p = setupProvider(providers, model, picked);
+  const prov = p?.id;
+  const setProv = (id: string) => {
+    setPicked(id);
+    void app?.serverSetupProvider?.(id).catch((e: unknown) => say(String((e as Error)?.message || e)));
+  };
   const shown = useMemo(() => providers.filter((x) => !x.more || more || x.id === prov), [providers, more, prov]);
 
   const startSetup = useCallback(() => {
@@ -216,6 +223,7 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn:
   }, [help, tr]);
   const startOver = useCallback(() => {
     void app?.serverSetupForget?.().then(() => {
+      setPicked(undefined);
       setModel(null);
       setPart('server');
     });
@@ -546,7 +554,7 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn:
           )}
           {showData && p && (
             <div className="tw-box">
-              <b>{p.kind === 'line' ? tr('The line for {name}', { name: p.name }) : p.kind === 'bash' ? tr('The script for {name}', { name: p.name }) : tr('The user data for {name}', { name: p.name })}</b>
+              <b>{setupHeading(p, tr)}</b>
               <pre className="ti-log">{p.userData}</pre>
               <Button size="sm" kbd="C" onClick={copyAgain}>
                 {copied === 'data' ? tr('Copied') : tr('Copy')}
